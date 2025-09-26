@@ -7,7 +7,9 @@ import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 /**
  * 정산(Settlement) 엔티티
@@ -312,6 +314,25 @@ public class Settlement {
      */
     public boolean canRetry() {
         return SettlementStatus.FAILED.equals(this.status) && this.retryCount < 3;
+    }
+    
+    // =================================
+    // 정적 유틸리티 메서드
+    // =================================
+    
+    /**
+     * KSD 참조번호 생성
+     * 형식: KSD + YYYYMMDD + 4자리 순번
+     * 예시: KSD202501010001
+     * 
+     * @param settlementDate 정산일
+     * @param sequence 순번 (1부터 시작)
+     * @return KSD 참조번호
+     */
+    public static String generateKsdReference(LocalDate settlementDate, int sequence) {
+        return String.format("KSD%s%04d", 
+            settlementDate.format(DateTimeFormatter.ofPattern("yyyyMMdd")), 
+            sequence);
     }
     
     // =================================

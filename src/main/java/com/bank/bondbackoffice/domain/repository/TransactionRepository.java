@@ -60,6 +60,15 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     Page<Transaction> findByCustomerId(@Param("customerId") String customerId, Pageable pageable);
     
     /**
+     * 계좌번호별 거래 내역 조회
+     * @param accountNumber 계좌번호
+     * @param pageable 페이징 정보
+     * @return 계좌 거래 내역
+     */
+    @Query("SELECT t FROM Transaction t JOIN t.portfolio p WHERE p.accountNumber = :accountNumber ORDER BY t.executionTime DESC")
+    Page<Transaction> findByAccountNumber(@Param("accountNumber") String accountNumber, Pageable pageable);
+    
+    /**
      * 거래일 범위로 조회
      * @param startDate 시작 거래일
      * @param endDate 종료 거래일
