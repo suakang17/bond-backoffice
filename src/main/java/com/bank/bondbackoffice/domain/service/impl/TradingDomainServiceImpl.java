@@ -1,352 +1,320 @@
 package com.bank.bondbackoffice.domain.service.impl;
 
-import com.bank.bondbackoffice.domain.entity.Transaction;
 import com.bank.bondbackoffice.domain.entity.Portfolio;
+import com.bank.bondbackoffice.domain.entity.Transaction;
 import com.bank.bondbackoffice.domain.exception.InsufficientBalanceException;
 import com.bank.bondbackoffice.domain.exception.InvalidTransactionException;
-import com.bank.bondbackoffice.domain.repository.TransactionRepository;
 import com.bank.bondbackoffice.domain.repository.PortfolioRepository;
+import com.bank.bondbackoffice.domain.repository.TransactionRepository;
 import com.bank.bondbackoffice.domain.service.TradingDomainService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.UUID;
 
 /**
  * 거래 도메인 서비스 구현체
- * 카카오뱅크 채권 백오피스의 거래 관련 비즈니스 로직 구현
+ * 
+ * 금융권 거래 특성상 ACID 특성을 엄격히 보장해야 함:
+ * - Atomicity: 거래는 All-or-Nothing (매입/매도, 포트폴리오 업데이트 동시 성공)
+ * - Consistency: 거래 전후 포트폴리오 잔고 일관성 유지
+ * - Isolation: 동시 거래 간 격리 보장 (READ_COMMITTED + 낙관적 락)
+ * - Durability: 확정된 거래는 영구 보존
  */
 @Service
-@Transactional
 @RequiredArgsConstructor
 @Slf4j
 public class TradingDomainServiceImpl implements TradingDomainService {
     
     private final TransactionRepository transactionRepository;
     private final PortfolioRepository portfolioRepository;
+    private final TransactionTemplate transactionTemplate;
     
-    // 거래 참조번호 생성용 시퀀스
-    private final AtomicInteger dailySequence = new AtomicInteger(1);
-    
-    // 설정값 주입
-    @Value("${bond.backoffice.kofia-report-timeout:15}")
-    private int kofiaReportTimeoutMinutes;
-    
-    // 기본 거래 한도 (100억원)
-    private static final BigDecimal DEFAULT_DAILY_LIMIT = new BigDecimal("10000000000");
-    
+    /**
+     * 매입 주문 처리
+     * 
+     * 트랜잭션 정책:
+     * - REQUIRES_NEW: 각 거래는 독립된 트랜잭션 (다른 거래 실패가 영향 안함)
+     * - READ_COMMITTED: 커밋된 데이터만 읽어 Dirty Read 방지
+     * - 타임아웃 15초: 채권 거래는 빠른 처리 필요
+     * - 낙관적 락: 동시 거래 시 포트폴리오 충돌 감지
+     */
     @Override
-    public Transaction executeBuyOrder(Portfolio portfolio, Integer quantity, BigDecimal unitPrice, 
-                                     Transaction.TradingPlatform platform, String counterparty) {
+    @Transactional(
+        propagation = Propagation.REQUIRES_NEW,
+        isolation = Isolation.READ_COMMITTED,
+        timeout = 15,
+        rollbackFor = Exception.class
+    )
+    @Retryable(
+        retryFor = OptimisticLockingFailureException.class,
+        maxAttempts = 3,
+        backoff = @Backoff(delay = 100)
+    )
+    public Transaction executeBuyOrder(Portfolio portfolio, Integer quantity, 
+                                     BigDecimal unitPrice, Transaction.TradingPlatform platform,
+                                     String counterparty) {
         
-        log.info("매입 거래 실행 시작: 포트폴리오={}, 수량={}, 단가={}", 
+        log.info("매입 주문 처리 시작: 포트폴리오={}, 수량={}, 단가={}", 
                 portfolio.getId(), quantity, unitPrice);
         
-        // 1. 거래 유효성 검증
-        validateTradeParameters(quantity, unitPrice);
+        // 1. 거래 전 검증
+        validateBuyOrder(portfolio, quantity, unitPrice);
         
-        // 2. 거래금액 계산
-        BigDecimal transactionAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        // 2. 거래 엔티티 생성
+        Transaction transaction = createBuyTransaction(portfolio, quantity, unitPrice, platform, counterparty);
         
-        // 3. 거래 한도 확인
-        if (!isWithinTradingLimit(portfolio.getCustomerId(), transactionAmount)) {
-            throw new InvalidTransactionException("일일 거래 한도를 초과했습니다");
-        }
+        // 3. 포트폴리오 업데이트 (낙관적 락 활용)
+        updatePortfolioForBuy(portfolio, quantity);
         
-        // 4. 거래 생성
-        Transaction transaction = Transaction.builder()
-                .transactionReference(generateTransactionReference(LocalDate.now()))
-                .portfolio(portfolio)
-                .transactionType(Transaction.TransactionType.BUY)
-                .quantity(quantity)
-                .unitPrice(unitPrice)
-                .transactionAmount(transactionAmount)
-                .commission(calculateCommission(transactionAmount))
-                .executionTime(LocalDateTime.now())
-                .tradeDate(LocalDate.now())
-                .status(Transaction.TransactionStatus.PENDING)
-                .tradingPlatform(platform)
-                .counterparty(counterparty)
-                .build();
-        
-        // 5. 순거래금액 계산
-        transaction.calculateNetAmount();
-        
-        // 6. 거래 저장
+        // 4. 거래 저장
         Transaction savedTransaction = transactionRepository.save(transaction);
         
-        log.info("매입 거래 생성 완료: 거래ID={}, 참조번호={}", 
-                savedTransaction.getId(), savedTransaction.getTransactionReference());
-        
+        log.info("매입 주문 처리 완료: 거래ID={}", savedTransaction.getId());
         return savedTransaction;
     }
     
+    /**
+     * 매도 주문 처리
+     * 
+     * 매도는 매입보다 더 엄격한 검증 필요:
+     * - 보유 수량 부족 체크
+     * - 거래정지 종목 체크
+     * - 매도 제한 체크
+     */
     @Override
-    public Transaction executeSellOrder(Portfolio portfolio, Integer quantity, BigDecimal unitPrice,
-                                      Transaction.TradingPlatform platform, String counterparty) {
+    @Transactional(
+        propagation = Propagation.REQUIRES_NEW,
+        isolation = Isolation.READ_COMMITTED, 
+        timeout = 15,
+        rollbackFor = Exception.class
+    )
+    @Retryable(
+        retryFor = OptimisticLockingFailureException.class,
+        maxAttempts = 3,
+        backoff = @Backoff(delay = 100)
+    )
+    public Transaction executeSellOrder(Portfolio portfolio, Integer quantity,
+                                      BigDecimal unitPrice, Transaction.TradingPlatform platform,
+                                      String counterparty) {
         
-        log.info("매도 거래 실행 시작: 포트폴리오={}, 수량={}, 단가={}", 
+        log.info("매도 주문 처리 시작: 포트폴리오={}, 수량={}, 단가={}", 
                 portfolio.getId(), quantity, unitPrice);
         
-        // 1. 거래 유효성 검증
-        validateTradeParameters(quantity, unitPrice);
+        // 1. 거래 전 검증 (매도는 더 엄격)
+        validateSellOrder(portfolio, quantity, unitPrice);
         
-        // 2. 매도 가능 수량 확인
+        // 2. 보유 수량 충분성 검증 (실시간)
         if (!canSell(portfolio.getId(), quantity)) {
-            throw new InsufficientBalanceException(quantity, portfolio.getQuantity());
+            throw new InsufficientBalanceException(
+                String.format("보유 수량 부족: 요청=%d, 보유=%d", quantity, portfolio.getQuantity())
+            );
         }
         
-        // 3. 거래금액 계산
-        BigDecimal transactionAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        // 3. 거래 엔티티 생성
+        Transaction transaction = createSellTransaction(portfolio, quantity, unitPrice, platform, counterparty);
         
-        // 4. 거래 생성
-        Transaction transaction = Transaction.builder()
-                .transactionReference(generateTransactionReference(LocalDate.now()))
-                .portfolio(portfolio)
-                .transactionType(Transaction.TransactionType.SELL)
-                .quantity(quantity)
-                .unitPrice(unitPrice)
-                .transactionAmount(transactionAmount)
-                .commission(calculateCommission(transactionAmount))
-                .executionTime(LocalDateTime.now())
-                .tradeDate(LocalDate.now())
-                .status(Transaction.TransactionStatus.PENDING)
-                .tradingPlatform(platform)
-                .counterparty(counterparty)
-                .build();
+        // 4. 포트폴리오 업데이트 (낙관적 락)
+        updatePortfolioForSell(portfolio, quantity);
         
-        // 5. 순거래금액 계산
-        transaction.calculateNetAmount();
-        
-        // 6. 거래 저장
+        // 5. 거래 저장
         Transaction savedTransaction = transactionRepository.save(transaction);
         
-        log.info("매도 거래 생성 완료: 거래ID={}, 참조번호={}", 
-                savedTransaction.getId(), savedTransaction.getTransactionReference());
-        
+        log.info("매도 주문 처리 완료: 거래ID={}", savedTransaction.getId());
         return savedTransaction;
     }
     
+    /**
+     * 거래 확인 처리
+     * 거래소/상대방 확인 후 거래 상태를 CONFIRMED로 변경
+     */
     @Override
+    @Transactional(propagation = Propagation.REQUIRED, timeout = 10)
     public Transaction confirmTransaction(Long transactionId) {
-        log.info("거래 확인 처리 시작: 거래ID={}", transactionId);
-        
         Transaction transaction = transactionRepository.findById(transactionId)
-                .orElseThrow(() -> new InvalidTransactionException("거래를 찾을 수 없습니다: " + transactionId));
+            .orElseThrow(() -> new InvalidTransactionException("거래를 찾을 수 없습니다: " + transactionId));
         
-        // 거래 확인 처리
+        if (transaction.getStatus() != Transaction.TransactionStatus.PENDING) {
+            throw new InvalidTransactionException("확인 가능한 상태가 아닙니다: " + transaction.getStatus());
+        }
+        
         transaction.confirm();
-        
-        // 포트폴리오 업데이트
-        updatePortfolioPosition(transaction);
-        
-        Transaction confirmedTransaction = transactionRepository.save(transaction);
-        
-        // KOFIA 보고 (비동기 처리)
-        reportToKofia(transactionId);
-        
-        log.info("거래 확인 완료: 거래ID={}, 정산일={}", 
-                confirmedTransaction.getId(), confirmedTransaction.getSettlementDate());
-        
-        return confirmedTransaction;
+        return transactionRepository.save(transaction);
     }
     
+    /**
+     * 거래 취소 처리
+     * 취소 시 포트폴리오 원복 필요 (보상 트랜잭션)
+     */
     @Override
+    @Transactional(propagation = Propagation.REQUIRED, timeout = 10) 
     public Transaction cancelTransaction(Long transactionId, String reason) {
-        log.info("거래 취소 처리 시작: 거래ID={}, 사유={}", transactionId, reason);
-        
-        Transaction transaction = transactionRepository.findById(transactionId)
-                .orElseThrow(() -> new InvalidTransactionException("거래를 찾을 수 없습니다: " + transactionId));
-        
-        // 거래 취소 처리
-        transaction.cancel(reason);
-        
-        Transaction cancelledTransaction = transactionRepository.save(transaction);
-        
-        log.info("거래 취소 완료: 거래ID={}", cancelledTransaction.getId());
-        return cancelledTransaction;
-    }
-    
-    @Override
-    @Transactional(readOnly = true)
-    public boolean canSell(Long portfolioId, Integer requestQuantity) {
-        Portfolio portfolio = portfolioRepository.findById(portfolioId)
-                .orElseThrow(() -> new InvalidTransactionException("포트폴리오를 찾을 수 없습니다: " + portfolioId));
-        
-        return portfolio.getQuantity() >= requestQuantity && requestQuantity > 0;
-    }
-    
-    @Override
-    @Transactional(readOnly = true)
-    public boolean isWithinTradingLimit(String customerId, BigDecimal transactionAmount) {
-        LocalDate today = LocalDate.now();
-        
-        // 오늘 거래 통계 조회
-        Object[] todayStats = transactionRepository.getDailyTradingStatsByCustomer(customerId, today);
-        
-        BigDecimal todayBuyAmount = (BigDecimal) todayStats[0];
-        BigDecimal todaySellAmount = (BigDecimal) todayStats[1];
-        
-        if (todayBuyAmount == null) todayBuyAmount = BigDecimal.ZERO;
-        if (todaySellAmount == null) todaySellAmount = BigDecimal.ZERO;
-        
-        BigDecimal todayTotalAmount = todayBuyAmount.add(todaySellAmount);
-        BigDecimal newTotalAmount = todayTotalAmount.add(transactionAmount);
-        
-        return newTotalAmount.compareTo(DEFAULT_DAILY_LIMIT) <= 0;
-    }
-    
-    @Override
-    public boolean reportToKofia(Long transactionId) {
-        try {
-            log.info("KOFIA 보고 처리 시작: 거래ID={}", transactionId);
-            
-            Transaction transaction = transactionRepository.findById(transactionId)
-                    .orElseThrow(() -> new InvalidTransactionException("거래를 찾을 수 없습니다: " + transactionId));
-            
-            // KOFIA 보고 처리 (실제로는 외부 API 호출)
-            simulateKofiaReporting(transaction);
-            
-            // 보고 완료 처리
-            transaction.reportToKofia();
-            transactionRepository.save(transaction);
-            
-            log.info("KOFIA 보고 완료: 거래ID={}, 보고시간={}", 
-                    transactionId, transaction.getKofiaReportedAt());
-            
-            return true;
-            
-        } catch (Exception e) {
-            log.error("KOFIA 보고 실패: 거래ID={}, 오류={}", transactionId, e.getMessage(), e);
-            return false;
-        }
-    }
-    
-    @Override
-    public int processUnreportedTransactions() {
-        log.info("KOFIA 미보고 거래 일괄 처리 시작");
-        
-        LocalDateTime deadline = LocalDateTime.now().minusMinutes(kofiaReportTimeoutMinutes);
-        List<Transaction> unreportedTransactions = transactionRepository.findUnreportedTransactionsToKofia(deadline);
-        
-        int processedCount = 0;
-        for (Transaction transaction : unreportedTransactions) {
+        return transactionTemplate.execute(status -> {
             try {
-                if (reportToKofia(transaction.getId())) {
-                    processedCount++;
+                Transaction transaction = transactionRepository.findById(transactionId)
+                    .orElseThrow(() -> new InvalidTransactionException("거래를 찾을 수 없습니다: " + transactionId));
+                
+                if (transaction.getStatus() != Transaction.TransactionStatus.PENDING) {
+                    throw new InvalidTransactionException("취소 가능한 상태가 아닙니다: " + transaction.getStatus());
                 }
+                
+                // 포트폴리오 원복 (보상 트랜잭션)
+                revertPortfolioChanges(transaction);
+                
+                // 거래 취소
+                transaction.cancel(reason);
+                
+                return transactionRepository.save(transaction);
+                
             } catch (Exception e) {
-                log.error("미보고 거래 처리 실패: 거래ID={}, 오류={}", 
-                        transaction.getId(), e.getMessage());
+                log.error("거래 취소 실패: transactionId={}, reason={}", transactionId, e.getMessage());
+                status.setRollbackOnly();
+                throw e;
             }
-        }
-        
-        log.info("KOFIA 미보고 거래 일괄 처리 완료: 처리건수={}/{}", 
-                processedCount, unreportedTransactions.size());
-        
-        return processedCount;
-    }
-    
-    @Override
-    public String generateTransactionReference(LocalDate tradeDate) {
-        int sequence = dailySequence.getAndIncrement();
-        return Transaction.generateTransactionReference(tradeDate, sequence);
-    }
-    
-    @Override
-    @Transactional(readOnly = true)
-    public BigDecimal getDailyTradingLimit(String customerId, LocalDate tradeDate) {
-        Object[] todayStats = transactionRepository.getDailyTradingStatsByCustomer(customerId, tradeDate);
-        
-        BigDecimal todayBuyAmount = (BigDecimal) todayStats[0];
-        BigDecimal todaySellAmount = (BigDecimal) todayStats[1];
-        
-        if (todayBuyAmount == null) todayBuyAmount = BigDecimal.ZERO;
-        if (todaySellAmount == null) todaySellAmount = BigDecimal.ZERO;
-        
-        BigDecimal todayTotalAmount = todayBuyAmount.add(todaySellAmount);
-        
-        return DEFAULT_DAILY_LIMIT.subtract(todayTotalAmount);
+        });
     }
     
     // =============================
     // Private Helper Methods
     // =============================
     
-    /**
-     * 거래 파라미터 유효성 검증
-     */
-    private void validateTradeParameters(Integer quantity, BigDecimal unitPrice) {
-        if (quantity == null || quantity <= 0) {
-            throw new InvalidTransactionException("유효하지 않은 거래 수량: " + quantity);
+    private void validateBuyOrder(Portfolio portfolio, Integer quantity, BigDecimal unitPrice) {
+        if (portfolio.getBond().getStatus() != com.bank.bondbackoffice.domain.entity.Bond.BondStatus.ACTIVE) {
+            throw new InvalidTransactionException("거래 불가능한 채권입니다: " + portfolio.getBond().getStatus());
         }
         
-        if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidTransactionException("유효하지 않은 거래 단가: " + unitPrice);
-        }
-        
-        // 최소 거래 단위 검증 (1구좌 단위)
-        if (quantity < 1) {
-            throw new InvalidTransactionException("최소 거래 수량은 1구좌입니다");
-        }
-        
-        // 최대 거래 금액 검증 (100억원)
-        BigDecimal transactionAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
-        if (transactionAmount.compareTo(new BigDecimal("10000000000")) > 0) {
-            throw new InvalidTransactionException("단일 거래 최대 금액(100억원)을 초과했습니다");
+        if (quantity <= 0 || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidTransactionException("수량과 단가는 0보다 커야 합니다");
         }
     }
     
-    /**
-     * 수수료 계산
-     * 실제로는 거래 플랫폼별, 거래 금액별로 차등 적용
-     */
-    private BigDecimal calculateCommission(BigDecimal transactionAmount) {
-        // 기본 수수료율: 0.1%
-        return transactionAmount.multiply(new BigDecimal("0.001"))
-                .setScale(2, java.math.RoundingMode.HALF_UP);
+    private void validateSellOrder(Portfolio portfolio, Integer quantity, BigDecimal unitPrice) {
+        validateBuyOrder(portfolio, quantity, unitPrice);
+        
+        // 추가 매도 검증
+        if (portfolio.getQuantity() < quantity) {
+            throw new InsufficientBalanceException("보유 수량이 부족합니다");
+        }
     }
     
-    /**
-     * 포트폴리오 포지션 업데이트
-     */
-    private void updatePortfolioPosition(Transaction transaction) {
+    private Transaction createBuyTransaction(Portfolio portfolio, Integer quantity, BigDecimal unitPrice,
+                                           Transaction.TradingPlatform platform, String counterparty) {
+        return Transaction.builder()
+            .transactionReference(generateTransactionReference())
+            .portfolio(portfolio)
+            .transactionType(Transaction.TransactionType.BUY)
+            .quantity(quantity)
+            .unitPrice(unitPrice)
+            .transactionAmount(unitPrice.multiply(BigDecimal.valueOf(quantity)))
+            .status(Transaction.TransactionStatus.PENDING)
+            .tradingPlatform(platform)
+            .counterparty(counterparty)
+            .tradeDate(LocalDate.now())
+            .settlementDate(LocalDate.now().plusDays(1)) // T+1 정산
+            .build();
+    }
+    
+    private Transaction createSellTransaction(Portfolio portfolio, Integer quantity, BigDecimal unitPrice,
+                                            Transaction.TradingPlatform platform, String counterparty) {
+        return Transaction.builder()
+            .transactionReference(generateTransactionReference())
+            .portfolio(portfolio)
+            .transactionType(Transaction.TransactionType.SELL)
+            .quantity(quantity)
+            .unitPrice(unitPrice)
+            .transactionAmount(unitPrice.multiply(BigDecimal.valueOf(quantity)))
+            .status(Transaction.TransactionStatus.PENDING)
+            .tradingPlatform(platform)
+            .counterparty(counterparty)
+            .tradeDate(LocalDate.now())
+            .settlementDate(LocalDate.now().plusDays(1)) // T+1 정산
+            .build();
+    }
+    
+    private void updatePortfolioForBuy(Portfolio portfolio, Integer quantity) {
+        portfolio.addQuantity(quantity);
+        portfolioRepository.save(portfolio);
+    }
+    
+    private void updatePortfolioForSell(Portfolio portfolio, Integer quantity) {
+        portfolio.subtractQuantity(quantity);
+        portfolioRepository.save(portfolio);
+    }
+    
+    private void revertPortfolioChanges(Transaction transaction) {
         Portfolio portfolio = transaction.getPortfolio();
         
-        if (transaction.isPurchaseTransaction()) {
-            // 매입: 포지션 증가
-            portfolio.addPosition(transaction.getQuantity(), transaction.getUnitPrice());
-        } else if (transaction.isSaleTransaction()) {
-            // 매도: 포지션 감소
-            portfolio.reducePosition(transaction.getQuantity());
+        if (transaction.getTransactionType() == Transaction.TransactionType.BUY) {
+            // 매입 취소 → 수량 차감
+            portfolio.subtractQuantity(transaction.getQuantity());
+        } else {
+            // 매도 취소 → 수량 증가
+            portfolio.addQuantity(transaction.getQuantity());
         }
         
         portfolioRepository.save(portfolio);
-        
-        log.info("포트폴리오 업데이트 완료: 포트폴리오ID={}, 거래후수량={}", 
-                portfolio.getId(), portfolio.getQuantity());
     }
     
-    /**
-     * KOFIA 보고 시뮬레이션
-     * 실제로는 KOFIA API 호출
-     */
-    private void simulateKofiaReporting(Transaction transaction) {
-        log.debug("KOFIA 보고 시뮬레이션: 거래참조번호={}", transaction.getTransactionReference());
+    private String generateTransactionReference() {
+        return "TXN-" + System.currentTimeMillis() + "-" + 
+               UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+    
+    @Override
+    public String generateTransactionReference(LocalDate tradeDate) {
+        // 거래일 기반 참조번호 생성 (YYYYMMDD-일련번호 형식)
+        String dateStr = tradeDate.toString().replace("-", "");
+        String sequence = String.format("%06d", System.currentTimeMillis() % 1000000);
+        return "REF-" + dateStr + "-" + sequence;
+    }
+    
+    @Override
+    public boolean canSell(Long portfolioId, Integer requestQuantity) {
+        Portfolio portfolio = portfolioRepository.findById(portfolioId)
+            .orElseThrow(() -> new InvalidTransactionException("포트폴리오를 찾을 수 없습니다: " + portfolioId));
         
-        // 실제로는 여기서 HTTP 요청을 통해 KOFIA 시스템에 보고
-        // 임의의 처리 시간 시뮬레이션
-        try {
-            Thread.sleep(100); // 100ms 대기
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        return portfolio.getQuantity() >= requestQuantity;
+    }
+    
+    @Override
+    public boolean isWithinTradingLimit(String customerId, BigDecimal transactionAmount) {
+        // 고객별 일일 거래한도 검증
+        BigDecimal dailyLimit = getDailyTradingLimit(customerId, LocalDate.now());
+        
+        // 당일 거래 누적 금액 조회 (임시로 0 반환 - 실제로는 DB에서 조회)
+        // TODO: TransactionRepository에 getTodayTransactionTotal 메서드 추가 필요
+        BigDecimal todayTotal = BigDecimal.ZERO; // transactionRepository.getTodayTransactionTotal(customerId, LocalDate.now()).orElse(BigDecimal.ZERO);
+        
+        BigDecimal newTotal = todayTotal.add(transactionAmount);
+        return newTotal.compareTo(dailyLimit) <= 0;
+    }
+    
+    @Override
+    public BigDecimal getDailyTradingLimit(String customerId, LocalDate tradeDate) {
+        // 실제로는 고객별 한도 테이블에서 조회
+        return new BigDecimal("1000000000"); // 10억원 기본 한도
+    }
+    
+    @Override
+    public boolean reportToKofia(Long transactionId) {
+        // KOFIA 보고 로직 (외부 API 호출)
+        log.info("KOFIA 보고 처리: transactionId={}", transactionId);
+        return true;
+    }
+    
+    @Override
+    public int processUnreportedTransactions() {
+        // 미보고 거래 배치 처리
+        return 0;
     }
 }

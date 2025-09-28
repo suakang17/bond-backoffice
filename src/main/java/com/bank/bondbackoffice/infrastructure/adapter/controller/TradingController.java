@@ -41,7 +41,7 @@ public class TradingController {
             @Valid @RequestBody BuyOrderDto buyOrderDto) {
         
         log.info("채권 매입 주문 API 호출: portfolioId={}, quantity={}", 
-                buyOrderDto.getPortfolioId(), buyOrderDto.getQuantity());
+                buyOrderDto.portfolioId(), buyOrderDto.quantity());
         
         TransactionResponseDto response = tradingUseCase.executeBuyOrder(buyOrderDto);
         
@@ -57,7 +57,7 @@ public class TradingController {
             @Valid @RequestBody SellOrderDto sellOrderDto) {
         
         log.info("채권 매도 주문 API 호출: portfolioId={}, quantity={}", 
-                sellOrderDto.getPortfolioId(), sellOrderDto.getQuantity());
+                sellOrderDto.portfolioId(), sellOrderDto.quantity());
         
         TransactionResponseDto response = tradingUseCase.executeSellOrder(sellOrderDto);
         

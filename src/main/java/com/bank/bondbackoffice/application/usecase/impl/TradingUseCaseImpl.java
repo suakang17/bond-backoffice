@@ -34,17 +34,17 @@ public class TradingUseCaseImpl implements TradingUseCase {
     @Override
     public TransactionResponseDto executeBuyOrder(BuyOrderDto buyOrderDto) {
         log.info("매입 주문 처리: portfolioId={}, quantity={}", 
-                buyOrderDto.getPortfolioId(), buyOrderDto.getQuantity());
+                buyOrderDto.portfolioId(), buyOrderDto.quantity());
         
-        Portfolio portfolio = portfolioRepository.findById(buyOrderDto.getPortfolioId())
+        Portfolio portfolio = portfolioRepository.findById(buyOrderDto.portfolioId())
                 .orElseThrow(() -> new IllegalArgumentException("포트폴리오를 찾을 수 없습니다"));
         
         Transaction transaction = tradingDomainService.executeBuyOrder(
                 portfolio,
-                buyOrderDto.getQuantity(),
-                buyOrderDto.getUnitPrice(),
-                Transaction.TradingPlatform.valueOf(buyOrderDto.getTradingPlatform()),
-                buyOrderDto.getCounterparty()
+                buyOrderDto.quantity(),
+                buyOrderDto.unitPrice(),
+                Transaction.TradingPlatform.valueOf(buyOrderDto.tradingPlatform()),
+                buyOrderDto.counterparty()
         );
         
         return convertToTransactionResponseDto(transaction);
@@ -53,17 +53,17 @@ public class TradingUseCaseImpl implements TradingUseCase {
     @Override
     public TransactionResponseDto executeSellOrder(SellOrderDto sellOrderDto) {
         log.info("매도 주문 처리: portfolioId={}, quantity={}", 
-                sellOrderDto.getPortfolioId(), sellOrderDto.getQuantity());
+                sellOrderDto.portfolioId(), sellOrderDto.quantity());
         
-        Portfolio portfolio = portfolioRepository.findById(sellOrderDto.getPortfolioId())
+        Portfolio portfolio = portfolioRepository.findById(sellOrderDto.portfolioId())
                 .orElseThrow(() -> new IllegalArgumentException("포트폴리오를 찾을 수 없습니다"));
         
         Transaction transaction = tradingDomainService.executeSellOrder(
                 portfolio,
-                sellOrderDto.getQuantity(),
-                sellOrderDto.getUnitPrice(),
-                Transaction.TradingPlatform.valueOf(sellOrderDto.getTradingPlatform()),
-                sellOrderDto.getCounterparty()
+                sellOrderDto.quantity(),
+                sellOrderDto.unitPrice(),
+                Transaction.TradingPlatform.valueOf(sellOrderDto.tradingPlatform()),
+                sellOrderDto.counterparty()
         );
         
         return convertToTransactionResponseDto(transaction);

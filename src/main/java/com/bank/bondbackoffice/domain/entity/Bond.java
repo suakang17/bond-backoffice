@@ -28,13 +28,13 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "bonds", indexes = {
     @Index(name = "idx_bond_issuer", columnList = "issuer"),
-    @Index(name = "idx_bond_maturity", columnList = "maturityDate"),
-    @Index(name = "idx_bond_isin", columnList = "isinCode", unique = true)
+    @Index(name = "idx_bond_maturity", columnList = "maturity_date"),
+    @Index(name = "idx_bond_isin", columnList = "isin_code", unique = true)
 })
 @EntityListeners(AuditingEntityListener.class)
-@Getter @Setter
-@NoArgsConstructor
-@AllArgsConstructor
+@Getter  // 읽기만 허용
+@NoArgsConstructor(access = AccessLevel.PROTECTED)  // JPA용 기본 생성자
+@AllArgsConstructor(access = AccessLevel.PRIVATE)   // Builder용 생성자
 @Builder
 @ToString(exclude = {"portfolios"})  // 순환참조 방지
 public class Bond {
@@ -133,7 +133,8 @@ public class Bond {
     private LocalDateTime updatedAt;
     
     // =================================
-    // 비즈니스 로직 (도메인 메서드)
+    // 도메인 비즈니스 로직 (Domain Methods)
+    // 순수한 비즈니스 규칙과 계산만 담당
     // =================================
     
     /**
@@ -142,9 +143,7 @@ public class Bond {
      * @return 연간 이자액 (KRW)
      */
     public BigDecimal calculateAnnualInterest(BigDecimal principalAmount) {
-        if (principalAmount == null || principalAmount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("원금은 0보다 커야 합니다.");
-        }
+        validatePrincipalAmount(principalAmount);
         
         return principalAmount
             .multiply(couponRate)
@@ -158,6 +157,8 @@ public class Bond {
      * @return 일할계산 이자액
      */
     public BigDecimal calculateDailyInterest(BigDecimal principalAmount, int days) {
+        validatePrincipalAmount(principalAmount);
+        
         if (days <= 0) {
             return BigDecimal.ZERO;
         }
@@ -211,17 +212,30 @@ public class Bond {
         return false;
     }
     
+    // =================================
+    // 상태 변경 메서드 (Domain Commands)
+    // 비즈니스 규칙을 포함한 상태 변경
+    // =================================
+    
     /**
      * 채권 활성화
+     * 비즈니스 규칙: 만료된 채권은 활성화할 수 없음
      */
     public void activate() {
+        if (isMatured()) {
+            throw new IllegalStateException("만료된 채권은 활성화할 수 없습니다");
+        }
         this.status = BondStatus.ACTIVE;
     }
     
     /**
      * 채권 만기 처리
+     * 비즈니스 규칙: 만기일이 되어야 만기 처리 가능
      */
     public void mature() {
+        if (!isMatured()) {
+            throw new IllegalStateException("만기일이 되지 않은 채권은 만기 처리할 수 없습니다");
+        }
         this.status = BondStatus.MATURED;
     }
     
@@ -229,7 +243,30 @@ public class Bond {
      * 채권 거래 정지
      */
     public void suspend() {
+        if (this.status == BondStatus.MATURED) {
+            throw new IllegalStateException("만료된 채권은 거래정지할 수 없습니다");
+        }
         this.status = BondStatus.SUSPENDED;
+    }
+    
+    /**
+     * 신용등급 변경 (도메인 서비스에서 호출)
+     */
+    public void changeCreditRating(String newRating) {
+        if (isMatured()) {
+            throw new IllegalStateException("만료된 채권의 신용등급은 변경할 수 없습니다");
+        }
+        this.creditRating = newRating;
+    }
+    
+    // =================================
+    // Private Helper Methods
+    // =================================
+    
+    private void validatePrincipalAmount(BigDecimal principalAmount) {
+        if (principalAmount == null || principalAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("원금은 0보다 커야 합니다");
+        }
     }
     
     // =================================

@@ -29,8 +29,8 @@ import java.time.format.DateTimeFormatter;
 @Entity
 @Table(name = "settlements", indexes = {
     @Index(name = "idx_settlement_transaction", columnList = "transaction_id"),
-    @Index(name = "idx_settlement_date_status", columnList = "settlementDate,status"),
-    @Index(name = "idx_settlement_ksd_ref", columnList = "ksdReferenceNumber", unique = true)
+    @Index(name = "idx_settlement_date_status", columnList = "settlement_date,status"),
+    @Index(name = "idx_settlement_ksd_ref", columnList = "ksd_reference_number", unique = true)
 })
 @EntityListeners(AuditingEntityListener.class)
 @Getter @Setter

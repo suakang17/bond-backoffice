@@ -27,9 +27,9 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "transactions", indexes = {
     @Index(name = "idx_transaction_portfolio", columnList = "portfolio_id"),
-    @Index(name = "idx_transaction_type_status", columnList = "transactionType,status"),
-    @Index(name = "idx_transaction_execution_time", columnList = "executionTime"),
-    @Index(name = "idx_transaction_trade_date", columnList = "tradeDate")
+    @Index(name = "idx_transaction_type_status", columnList = "transaction_type,status"),
+    @Index(name = "idx_transaction_execution_time", columnList = "execution_time"),
+    @Index(name = "idx_transaction_trade_date", columnList = "trade_date")
 })
 @EntityListeners(AuditingEntityListener.class)
 @Getter @Setter

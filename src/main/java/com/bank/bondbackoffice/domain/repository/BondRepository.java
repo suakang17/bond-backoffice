@@ -50,16 +50,48 @@ public interface BondRepository extends JpaRepository<Bond, Long> {
     /**
      * 채권 종류별 조회
      * @param bondType 채권 종류
+     * @param pageable 페이징 정보
      * @return 채권 목록
      */
-    List<Bond> findByBondType(Bond.BondType bondType);
+    Page<Bond> findByBondType(Bond.BondType bondType, Pageable pageable);
     
     /**
-     * 활성 상태 채권 조회
-     * @param status 채권 상태
-     * @return 활성 채권 목록
+     * 발행자와 채권 종류로 조회
+     * @param issuer 발행자
+     * @param bondType 채권 종류
+     * @param pageable 페이징 정보
+     * @return 해당 조건 채권들
      */
-    List<Bond> findByStatus(Bond.BondStatus status);
+    Page<Bond> findByIssuerAndBondType(String issuer, Bond.BondType bondType, Pageable pageable);
+    
+    /**
+     * 만기일과 상태로 채권 조회
+     * @param maturityDate 만기일
+     * @param status 채권 상태
+     * @return 해당 조건 채권들
+     */
+    List<Bond> findByMaturityDateAndStatus(LocalDate maturityDate, Bond.BondStatus status);
+    
+    /**
+     * 만기일 범위와 상태로 채권 조회
+     * @param startDate 시작일
+     * @param endDate 종료일
+     * @param status 채권 상태
+     * @param pageable 페이징 정보
+     * @return 해당 조건 채권들
+     */
+    Page<Bond> findByMaturityDateBetweenAndStatus(LocalDate startDate, LocalDate endDate, 
+                                                 Bond.BondStatus status, Pageable pageable);
+    
+    /**
+     * 만기일 범위와 상태로 채권 조회 (List 반환)
+     * @param startDate 시작일
+     * @param endDate 종료일
+     * @param status 채권 상태
+     * @return 해당 조건 채권들
+     */
+    List<Bond> findByMaturityDateBetweenAndStatus(LocalDate startDate, LocalDate endDate, 
+                                                 Bond.BondStatus status);
     
     /**
      * 만기일 범위로 채권 조회
@@ -76,8 +108,10 @@ public interface BondRepository extends JpaRepository<Bond, Long> {
      * @param pageable 페이징 정보
      * @return 만기 임박 채권들
      */
-    @Query("SELECT b FROM Bond b WHERE b.maturityDate BETWEEN :currentDate AND :currentDate + 30 AND b.status = 'ACTIVE'")
-    Page<Bond> findBondsNearMaturity(@Param("currentDate") LocalDate currentDate, Pageable pageable);
+    @Query("SELECT b FROM Bond b WHERE b.maturityDate BETWEEN :currentDate AND :endDate AND b.status = 'ACTIVE'")
+    Page<Bond> findBondsNearMaturity(@Param("currentDate") LocalDate currentDate, 
+                                    @Param("endDate") LocalDate endDate, 
+                                    Pageable pageable);
     
     /**
      * 정부채 조회 (무위험 자산)

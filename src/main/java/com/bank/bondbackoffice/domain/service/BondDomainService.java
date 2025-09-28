@@ -1,6 +1,10 @@
 package com.bank.bondbackoffice.domain.service;
 
+import com.bank.bondbackoffice.application.dto.BondSearchDto;
 import com.bank.bondbackoffice.domain.entity.Bond;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -14,6 +18,7 @@ import java.util.List;
  * - 채권 유효성 검증
  * - 만기 처리 로직
  * - 채권 평가 및 등급 관리
+ * - 복합 검색 및 필터링
  */
 public interface BondDomainService {
     
@@ -37,6 +42,29 @@ public interface BondDomainService {
      * @return 중복 여부 (true: 중복됨)
      */
     boolean isDuplicateIsinCode(String isinCode);
+    
+    /**
+     * 채권 복합 검색
+     * @param searchDto 검색 조건
+     * @param pageable 페이징 정보
+     * @return 검색 결과
+     */
+    Page<Bond> searchBonds(BondSearchDto searchDto, Pageable pageable);
+    
+    /**
+     * 투자등급 채권 조회
+     * @param pageable 페이징 정보
+     * @return 투자등급 채권들
+     */
+    Page<Bond> getInvestmentGradeBonds(Pageable pageable);
+    
+    /**
+     * 만기 임박 채권 조회
+     * @param days 임계 일수
+     * @param pageable 페이징 정보
+     * @return 만기 임박 채권들
+     */
+    Page<Bond> getBondsNearMaturity(int days, Pageable pageable);
     
     /**
      * 채권 만기 처리 (배치용)

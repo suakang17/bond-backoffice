@@ -8,69 +8,137 @@ spring:
     
   # 데이터베이스 설정 (MySQL)
   datasource:
-    url: jdbc:mysql://localhost:3306/bond_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul
+    url: jdbc:mysql://localhost:3306/bond_db?useSSL=true&requireSSL=true&serverTimezone=Asia/Seoul&allowPublicKeyRetrieval=false
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:password}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       connection-timeout: 20000
-      maximum-pool-size: 10
+      validation-timeout: 5000
+      idle-timeout: 600000          # 10분
+      max-lifetime: 1800000         # 30분
+      maximum-pool-size: 20         # 동시 거래 대비 증가
       minimum-idle: 5
-      idle-timeout: 300000
-      max-lifetime: 1200000
+      leak-detection-threshold: 60000  # 1분 이상 연결 유지 시 leak 의심
       
-  # JPA 설정
+  # JPA 설정 - 성능 및 보안 최적화
   jpa:
+    open-in-view: false           # OSIV 비활성화로 성능 최적화
     hibernate:
-      ddl-auto: update  # 개발: create-drop, 운영: validate
+      ddl-auto: validate          # 운영환경에서는 validate만 허용
       naming:
         physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
         implicit-strategy: org.hibernate.boot.model.naming.ImplicitNamingStrategyLegacyJpaImpl
-    show-sql: true
+    show-sql: false               # 운영환경에서는 비활성화
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQL8Dialect
-        format_sql: true
-        use_sql_comments: true
+        format_sql: false
+        use_sql_comments: false
         jdbc:
-          batch_size: 20
+          batch_size: 50          # 배치 크기 증가
+          batch_versioned_data: true
           order_inserts: true
           order_updates: true
-    defer-datasource-initialization: true
+        connection:
+          handling_mode: delayed_acquisition_and_release_after_transaction
+    defer-datasource-initialization: false
     
   # 트랜잭션 설정
   transaction:
-    default-timeout: 30
+    default-timeout: 30           # 30초 기본 타임아웃
+    rollback-on-commit-failure: true
 
-# 로깅 설정 (실무 환경 고려)
+# 보안 설정
+security:
+  require-ssl: true
+  headers:
+    frame:
+      deny: true
+  content-type:
+    nosniff: true
+
+# 로깅 설정 (운영 환경 고려)
 logging:
   level:
-    com.bank.bondbackoffice: DEBUG
-    org.springframework.transaction: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
-    org.springframework.security: DEBUG
+    com.bank.bondbackoffice: INFO
+    org.springframework.transaction: WARN
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN
+    org.hibernate.type.descriptor.sql.BasicBinder: WARN
+    io.github.resilience4j: INFO
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%logger{36}] - %msg%n"
-    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%logger{36}] - %msg%n"
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{correlationId}] [%logger{36}] - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{correlationId}] [%logger{36}] - %msg%n"
+  file:
+    name: logs/bond-backoffice.log
+    max-size: 100MB
+    max-history: 30
 
-# 액추에이터 설정 (헬스체크, 메트릭)
+# 액추에이터 설정
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
+      base-path: /actuator
   endpoint:
     health:
       show-details: when_authorized
+      show-components: when_authorized
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  health:
+    circuitbreakers:
+      enabled: true
+    ratelimiters:
+      enabled: true
 
-# 커스텀 프로퍼티 (채권 백오피스 업무 설정)
+# 커스텀 프로퍼티
 bond:
   backoffice:
-    default-coupon-rate: 0.03  # 기본 쿠폰율 3%
-    settlement-days: 1  # T+1 정산
-    interest-calculation-schedule: "0 0 1 * * ?"  # 매월 1일 새벽 1시
-    kofia-report-timeout: 15  # 15분 내 보고
+    # 거래 설정
+    default-coupon-rate: 0.03               # 기본 쿠폰율 3%
+    settlement-days: 1                      # T+1 정산
+    max-daily-trading-amount: 10000000000   # 일일 최대 거래한도 100억
+    large-transaction-threshold: 1000000000  # 대량거래 기준 10억
+    
+    # 배치 설정
+    interest-calculation-schedule: "0 0 1 * * ?"     # 매월 1일 새벽 1시
+    maturity-process-schedule: "0 0 2 * * ?"         # 매일 새벽 2시
+    kofia-report-schedule: "0 */30 * * * ?"          # 30분마다
+    
+    # 시스템 설정
+    kofia-report-timeout: 15                # KOFIA 보고 타임아웃 15분
+    transaction-retry-count: 3              # 거래 재시도 횟수
+    circuit-breaker-failure-threshold: 30   # Circuit Breaker 실패 임계치 30%
+
+# Resilience4j 설정
+resilience4j:
+  circuitbreaker:
+    instances:
+      kofia-api:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 3
+      trading:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 30
+        wait-duration-in-open-state: 30s
+  retry:
+    instances:
+      database:
+        max-attempts: 3
+        wait-duration: 500ms
+        exponential-backoff-multiplier: 2
+      kofia-api:
+        max-attempts: 2
+        wait-duration: 1s
 
 ---
 # 로컬 개발 환경
@@ -78,27 +146,45 @@ spring:
   config:
     activate:
       on-profile: local
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=MySQL;DATABASE_TO_LOWER=TRUE;TRACE_LEVEL_FILE=0
+    username: sa
+    password: 
+    driver-class-name: org.h2.Driver
+    hikari:
+      maximum-pool-size: 5
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        use_sql_comments: true
   h2:
     console:
       enabled: true
       path: /h2-console
-  datasource:
-    url: jdbc:h2:mem:testdb;MODE=MySQL;DATABASE_TO_LOWER=TRUE
-    username: sa
-    password: 
-    driver-class-name: org.h2.Driver
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
+
+logging:
+  level:
+    com.bank.bondbackoffice: DEBUG
+    org.springframework.transaction: DEBUG
+    org.springframework.web: DEBUG
+
+bond:
+  backoffice:
+    max-daily-trading-amount: 1000000000    # 로컬: 10억으로 제한
+    large-transaction-threshold: 100000000   # 로컬: 1억으로 제한
 
 ---
-# 테스트 환경
+# 테스트 환경  
 spring:
   config:
     activate:
       on-profile: test
   datasource:
-    url: jdbc:h2:mem:testdb;MODE=MySQL;DATABASE_TO_LOWER=TRUE
+    url: jdbc:h2:mem:testdb;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
     password:
     driver-class-name: org.h2.Driver
@@ -110,3 +196,9 @@ spring:
 logging:
   level:
     com.bank.bondbackoffice: INFO
+    root: WARN
+
+bond:
+  backoffice:
+    kofia-report-timeout: 5                # 테스트: 5분으로 단축
+    transaction-retry-count: 1             # 테스트: 재시도 없음

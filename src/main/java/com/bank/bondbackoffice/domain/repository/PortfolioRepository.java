@@ -122,8 +122,9 @@ public interface PortfolioRepository extends JpaRepository<Portfolio, Long> {
      * @return 만기 임박 포지션들
      */
     @Query("SELECT p FROM Portfolio p JOIN p.bond b WHERE p.customerId = :customerId AND p.quantity > 0 " +
-           "AND b.maturityDate BETWEEN CURRENT_DATE AND CURRENT_DATE + 30 AND b.status = 'ACTIVE'")
-    List<Portfolio> findPositionsNearMaturity(@Param("customerId") String customerId);
+           "AND b.maturityDate BETWEEN CURRENT_DATE AND :endDate AND b.status = 'ACTIVE'")
+    List<Portfolio> findPositionsNearMaturity(@Param("customerId") String customerId, 
+                                            @Param("endDate") java.time.LocalDate endDate);
     
     /**
      * 수익률 상위 포지션 조회
@@ -186,6 +187,6 @@ public interface PortfolioRepository extends JpaRepository<Portfolio, Long> {
      * @return 정리 대상 포트폴리오들
      */
     @Query("SELECT p FROM Portfolio p WHERE p.quantity = 0 AND p.status = 'ACTIVE' " +
-           "AND p.updatedAt < CURRENT_TIMESTAMP - INTERVAL 30 DAY")
-    List<Portfolio> findInactivePortfoliosForCleanup();
+           "AND p.updatedAt < :cutoffDate")
+    List<Portfolio> findInactivePortfoliosForCleanup(@Param("cutoffDate") java.time.LocalDateTime cutoffDate);
 }

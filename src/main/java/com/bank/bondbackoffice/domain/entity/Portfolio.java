@@ -26,15 +26,15 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "portfolios", indexes = {
-    @Index(name = "idx_portfolio_customer", columnList = "customerId"),
+    @Index(name = "idx_portfolio_customer", columnList = "customer_id"),
     @Index(name = "idx_portfolio_bond", columnList = "bond_id"),
-    @Index(name = "idx_portfolio_account", columnList = "accountNumber"),
-    @Index(name = "uk_portfolio_customer_bond_account", columnList = "customerId,bond_id,accountNumber", unique = true)
+    @Index(name = "idx_portfolio_account", columnList = "account_number"),
+    @Index(name = "uk_portfolio_customer_bond_account", columnList = "customer_id,bond_id,account_number", unique = true)
 })
 @EntityListeners(AuditingEntityListener.class)
-@Getter @Setter
-@NoArgsConstructor
-@AllArgsConstructor
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 @ToString(exclude = {"bond"})  // 순환참조 방지
 public class Portfolio {
@@ -45,8 +45,15 @@ public class Portfolio {
     private Long id;
     
     /**
+     * 낙관적 락 버전 (동시성 제어)
+     * 거래 시 포트폴리오 수량 변경에 대한 충돌 감지
+     */
+    @Version
+    @Column(name = "version")
+    private Long version;
+    
+    /**
      * 고객 ID (카카오뱅크 고객 식별자)
-     * 실제로는 고객 엔티티와 FK 연결되지만, 간소화를 위해 String으로 처리
      */
     @Column(name = "customer_id", nullable = false, length = 50)
     private String customerId;
@@ -141,7 +148,34 @@ public class Portfolio {
     // =================================
     
     /**
-     * 채권 매입 처리
+     * 채권 수량 추가 (거래용 메서드)
+     * @param additionalQuantity 추가할 수량
+     */
+    public void addQuantity(Integer additionalQuantity) {
+        if (additionalQuantity == null || additionalQuantity <= 0) {
+            throw new IllegalArgumentException("추가할 수량은 0보다 커야 합니다.");
+        }
+        this.quantity += additionalQuantity;
+        this.lastTransactionAt = LocalDateTime.now();
+    }
+    
+    /**
+     * 채권 수량 차감 (거래용 메서드)
+     * @param subtractQuantity 차감할 수량
+     */
+    public void subtractQuantity(Integer subtractQuantity) {
+        if (subtractQuantity == null || subtractQuantity <= 0) {
+            throw new IllegalArgumentException("차감할 수량은 0보다 커야 합니다.");
+        }
+        if (subtractQuantity > this.quantity) {
+            throw new IllegalArgumentException("차감할 수량이 보유 수량을 초과할 수 없습니다.");
+        }
+        this.quantity -= subtractQuantity;
+        this.lastTransactionAt = LocalDateTime.now();
+    }
+    
+    /**
+     * 채권 매입 처리 (수량 증가 + 평균가 재계산)
      * @param purchaseQuantity 매입 수량
      * @param purchasePrice 매입가격 (구좌당)
      */

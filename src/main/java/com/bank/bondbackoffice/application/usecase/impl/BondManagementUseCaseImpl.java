@@ -18,7 +18,8 @@ import java.util.List;
 
 /**
  * 채권 관리 Use Case 구현체
- * 카카오뱅크 채권 백오피스의 채권 관리 업무 흐름 구현
+ * DTO ↔ Domain Entity 변환과 비즈니스 흐름 조정을 담당
+ * 순수한 비즈니스 로직은 Domain Service에서 처리
  */
 @Service
 @Transactional
@@ -31,27 +32,16 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
     
     @Override
     public BondResponseDto registerBond(BondCreateDto createDto) {
-        log.info("채권 등록 요청: ISIN={}, 발행자={}", createDto.getIsinCode(), createDto.getIssuer());
+        log.info("채권 등록 요청: ISIN={}, 발행자={}", createDto.isinCode(), createDto.issuer());
         
-        // DTO to Entity 변환
-        Bond bond = Bond.builder()
-                .isinCode(createDto.getIsinCode())
-                .issuer(createDto.getIssuer())
-                .bondName(createDto.getBondName())
-                .issueDate(createDto.getIssueDate())
-                .maturityDate(createDto.getMaturityDate())
-                .couponRate(createDto.getCouponRate())
-                .faceValue(createDto.getFaceValue())
-                .bondType(Bond.BondType.valueOf(createDto.getBondType()))
-                .creditRating(createDto.getCreditRating())
-                .isListed(createDto.getIsListed())
-                .build();
+        // 1. DTO to Domain Entity 변환 (Application Layer 책임)
+        Bond bond = convertToDomainEntity(createDto);
         
-        // 도메인 서비스를 통한 등록
+        // 2. 도메인 서비스를 통한 비즈니스 로직 처리
         Bond savedBond = bondDomainService.registerBond(bond);
         
-        // Entity to DTO 변환
-        return convertToBondResponseDto(savedBond);
+        // 3. Domain Entity to Response DTO 변환 (Application Layer 책임)
+        return convertToResponseDto(savedBond);
     }
     
     @Override
@@ -60,7 +50,7 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
         Bond bond = bondRepository.findById(bondId)
                 .orElseThrow(() -> new IllegalArgumentException("채권을 찾을 수 없습니다: " + bondId));
         
-        return convertToBondResponseDto(bond);
+        return convertToResponseDto(bond);
     }
     
     @Override
@@ -69,49 +59,44 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
         Bond bond = bondRepository.findByIsinCode(isinCode)
                 .orElseThrow(() -> new IllegalArgumentException("채권을 찾을 수 없습니다: " + isinCode));
         
-        return convertToBondResponseDto(bond);
+        return convertToResponseDto(bond);
     }
     
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> searchBonds(BondSearchDto searchDto, Pageable pageable) {
-        // 간단한 검색 조건만 구현 (실제로는 QueryDSL 사용)
-        Page<Bond> bonds;
-        
-        if (searchDto.getIssuer() != null) {
-            bonds = bondRepository.findByIssuerContainingIgnoreCase(searchDto.getIssuer(), pageable);
-        } else {
-            bonds = bondRepository.findAll(pageable);
-        }
-        
-        return bonds.map(this::convertToBondResponseDto);
+        // 검색 조건을 도메인 서비스에 위임
+        Page<Bond> bonds = bondDomainService.searchBonds(searchDto, pageable);
+        return bonds.map(this::convertToResponseDto);
     }
     
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> getBondsByIssuer(String issuer, Pageable pageable) {
         Page<Bond> bonds = bondRepository.findByIssuerContainingIgnoreCase(issuer, pageable);
-        return bonds.map(this::convertToBondResponseDto);
+        return bonds.map(this::convertToResponseDto);
     }
     
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> getInvestmentGradeBonds(Pageable pageable) {
-        Page<Bond> bonds = bondRepository.findInvestmentGradeBonds(pageable);
-        return bonds.map(this::convertToBondResponseDto);
+        // 투자등급 판별 로직은 Domain에서 처리
+        Page<Bond> bonds = bondDomainService.getInvestmentGradeBonds(pageable);
+        return bonds.map(this::convertToResponseDto);
     }
     
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> getBondsNearMaturity(int days, Pageable pageable) {
-        Page<Bond> bonds = bondRepository.findBondsNearMaturity(LocalDate.now(), pageable);
-        return bonds.map(this::convertToBondResponseDto);
+        // 만기 임박 로직은 Domain에서 처리
+        Page<Bond> bonds = bondDomainService.getBondsNearMaturity(days, pageable);
+        return bonds.map(this::convertToResponseDto);
     }
     
     @Override
     public BondResponseDto updateCreditRating(Long bondId, String newRating) {
         Bond updatedBond = bondDomainService.updateCreditRating(bondId, newRating);
-        return convertToBondResponseDto(updatedBond);
+        return convertToResponseDto(updatedBond);
     }
     
     @Override
@@ -144,36 +129,53 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
     }
     
     // =============================
-    // Private Helper Methods
+    // Private Conversion Methods
+    // Application Layer에서만 처리하는 DTO ↔ Entity 변환
     // =============================
     
     /**
-     * Bond Entity를 BondResponseDto로 변환
+     * BondCreateDto → Bond Entity 변환
+     * 비즈니스 규칙: isListed가 null이면 기본값 false 적용
      */
-    private BondResponseDto convertToBondResponseDto(Bond bond) {
-        return BondResponseDto.builder()
-                .id(bond.getId())
-                .isinCode(bond.getIsinCode())
-                .issuer(bond.getIssuer())
-                .bondName(bond.getBondName())
-                .issueDate(bond.getIssueDate())
-                .maturityDate(bond.getMaturityDate())
-                .couponRate(bond.getCouponRate())
-                .couponRatePercent(bond.getCouponRate().multiply(BigDecimal.valueOf(100))
-                        .setScale(2, java.math.RoundingMode.HALF_UP) + "%")
-                .faceValue(bond.getFaceValue())
-                .bondType(bond.getBondType().name())
-                .bondTypeDescription(bond.getBondType().getDescription())
-                .creditRating(bond.getCreditRating())
-                .isListed(bond.getIsListed())
-                .status(bond.getStatus().name())
-                .statusDescription(bond.getStatus().getDescription())
-                .daysToMaturity(bond.getDaysToMaturity())
-                .isMatured(bond.isMatured())
-                .isGovernmentBond(bond.isGovernmentBond())
-                .isInvestmentGrade(bond.isInvestmentGrade())
-                .createdAt(bond.getCreatedAt())
-                .updatedAt(bond.getUpdatedAt())
+    private Bond convertToDomainEntity(BondCreateDto dto) {
+        return Bond.builder()
+                .isinCode(dto.isinCode())
+                .issuer(dto.issuer())
+                .bondName(dto.bondName())
+                .issueDate(dto.issueDate())
+                .maturityDate(dto.maturityDate())
+                .couponRate(dto.couponRate())
+                .bondType(Bond.BondType.valueOf(dto.bondType()))
+                .creditRating(dto.creditRating())
+                .isListed(dto.isListed() != null ? dto.isListed() : false) // Application Layer에서 기본값 처리
                 .build();
+    }
+    
+    /**
+     * Bond Entity → BondResponseDto 변환
+     * 도메인 메서드를 활용하여 계산된 값들을 포함
+     */
+    private BondResponseDto convertToResponseDto(Bond bond) {
+        return new BondResponseDto(
+                bond.getId(),
+                bond.getIsinCode(),
+                bond.getIssuer(),
+                bond.getBondName(),
+                bond.getIssueDate(),
+                bond.getMaturityDate(),
+                bond.getCouponRate(),
+                bond.getFaceValue(),
+                bond.getBondType().name(),
+                bond.getBondType().getDescription(),
+                bond.getCreditRating(),
+                bond.getIsListed(),
+                bond.getStatus().name(),
+                bond.getStatus().getDescription(),
+                bond.getDaysToMaturity(),     // Domain 메서드 활용
+                bond.isMatured(),             // Domain 메서드 활용
+                bond.isInvestmentGrade(),     // Domain 메서드 활용
+                bond.getCreatedAt(),
+                bond.getUpdatedAt()
+        );
     }
 }
