@@ -6,12 +6,12 @@
 
 ### 기술 스택
 - **Java 17**
-- **Spring Boot 3.5.6**
+- **Spring Boot 3.3.5**
 - **Spring Data JPA + Hibernate**
 - **MySQL 8.x / H2 (테스트)**
 - **Gradle 8.14.3**
 - **TestContainers**
-- **Swagger/OpenAPI 3.0**
+- **SpringDoc OpenAPI 2.3.0 (Swagger/OpenAPI 3.0)**
 
 ### 아키텍처
 - **도메인 주도 설계 (Domain-Driven Design)**
@@ -124,6 +124,19 @@ GET    /api/v1/bonds/stats/average-coupon-rate # 평균 쿠폰율
 
 ### application.yml (프로파일 설정)
 ```yaml
+# SpringDoc OpenAPI 설정 (로컬 개발용)
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    try-it-out-enabled: true
+    operations-sorter: method
+    tags-sorter: alpha
+    doc-expansion: none
+    display-request-duration: true
 
 bond:
   backoffice:
@@ -180,7 +193,9 @@ export DB_PASSWORD=Qhdks1!
 
 ### 3. API 문서 확인
 ```
-http://localhost:8080/swagger-ui.html
+http://localhost:8080/swagger-ui/index.html
+http://localhost:8080/swagger-ui.html (리다이렉트)
+http://localhost:8080/v3/api-docs (OpenAPI JSON)
 ```
 
 ## 적용한 비즈니스 로직
