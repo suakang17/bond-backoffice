@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 정산 도메인 서비스 구현체
- * 카카오뱅크 채권 백오피스의 DVP 정산 관련 비즈니스 로직 구현
+ * 은행 채권 백오피스의 DVP 정산 관련 비즈니스 로직 구현
  */
 @Service
 @Transactional

@@ -59,7 +59,6 @@ public class TransactionAspect {
         
         log.info("=== DVP 정산 트랜잭션 시작: {} ===", methodName);
         
-        // 정산은 반드시 트랜잭션 내에서 실행되어야 함
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             log.error("정산 프로세스가 트랜잭션 외부에서 실행됨 - 중단");
             throw new IllegalStateException("정산 프로세스는 반드시 트랜잭션 내에서 실행되어야 합니다");

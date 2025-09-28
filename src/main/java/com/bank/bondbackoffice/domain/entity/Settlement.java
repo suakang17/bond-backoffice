@@ -13,7 +13,7 @@ import java.time.format.DateTimeFormatter;
 
 /**
  * 정산(Settlement) 엔티티
- * 카카오뱅크 채권 백오피스의 DVP(Delivery vs Payment) 정산 처리
+ * 은행 채권 백오피스의 DVP(Delivery vs Payment) 정산 처리
  * 
  * 주요 기능:
  * - T+1 정산 처리 (KSD 연계)
@@ -161,10 +161,6 @@ public class Settlement {
     @LastModifiedDate
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
-    
-    // =================================
-    // 비즈니스 로직 (도메인 메서드)
-    // =================================
     
     /**
      * 정산 처리 시작
@@ -317,9 +313,9 @@ public class Settlement {
     }
     
     // =================================
-    // 정적 유틸리티 메서드
+    // 유틸리티 메서드
     // =================================
-    
+
     /**
      * KSD 참조번호 생성
      * 형식: KSD + YYYYMMDD + 4자리 순번

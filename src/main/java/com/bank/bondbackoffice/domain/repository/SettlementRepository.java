@@ -17,7 +17,7 @@ import java.util.Optional;
 
 /**
  * 정산 Repository 인터페이스
- * 카카오뱅크 채권 백오피스의 DVP 정산 데이터 접근 계층
+ * 은행 채권 백오피스의 DVP 정산 데이터 접근 계층
  * 
  * 주요 기능:
  * - DVP 정산 현황 관리

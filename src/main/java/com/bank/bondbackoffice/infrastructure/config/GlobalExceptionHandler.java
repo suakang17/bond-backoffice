@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * 전역 예외 처리 핸들러
- * 카카오뱅크 채권 백오피스의 모든 예외를 통합 처리
+ * 은행 채권 백오피스의 모든 예외를 통합 처리
  */
 @RestControllerAdvice
 @Slf4j

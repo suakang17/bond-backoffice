@@ -54,10 +54,9 @@ public class BondDomainServiceImpl implements BondDomainService {
         Bond bond = bondRepository.findById(bondId)
                 .orElseThrow(() -> new BondBackofficeException("채권을 찾을 수 없습니다: " + bondId));
         
-        // 신용등급 유효성 검증 (Domain Service 책임)
+        // 신용등급 유효성 검증
         validateCreditRating(newRating);
         
-        // 도메인 엔티티의 비즈니스 로직 활용 (상태 변경은 Entity가 담당)
         bond.changeCreditRating(newRating);
         
         return bondRepository.save(bond);
@@ -65,7 +64,6 @@ public class BondDomainServiceImpl implements BondDomainService {
     
     @Override
     public Page<Bond> searchBonds(BondSearchDto searchDto, Pageable pageable) {
-        // 복잡한 검색 로직 처리 (실제로는 QueryDSL 사용)
         if (searchDto.issuer() != null && searchDto.bondType() != null) {
             return bondRepository.findByIssuerAndBondType(
                     searchDto.issuer(), 
@@ -83,7 +81,7 @@ public class BondDomainServiceImpl implements BondDomainService {
     
     @Override
     public Page<Bond> getInvestmentGradeBonds(Pageable pageable) {
-        // 도메인 정책: 투자등급 채권 필터링
+        // 투자등급 채권 필터링
         return bondRepository.findInvestmentGradeBonds(pageable);
     }
     
@@ -91,7 +89,7 @@ public class BondDomainServiceImpl implements BondDomainService {
     public Page<Bond> getBondsNearMaturity(int days, Pageable pageable) {
         LocalDate thresholdDate = LocalDate.now().plusDays(days);
         
-        // 도메인 정책: 만기 임박 채권 = 현재일로부터 N일 이내 만기 + 활성 상태
+        // 만기 임박 채권 = 현재일로부터 N일 이내 만기 + 활성 상태
         return bondRepository.findByMaturityDateBetweenAndStatus(
                 LocalDate.now(), 
                 thresholdDate, 
@@ -106,7 +104,7 @@ public class BondDomainServiceImpl implements BondDomainService {
         
         log.info("만기 임박 채권 조회: 임계일수={}, 기준일={}", daysThreshold, thresholdDate);
         
-        // 도메인 정책: 현재일로부터 지정된 일수 이내에 만기되는 활성 채권들
+        // 현재일로부터 지정된 일수 이내에 만기되는 활성 채권들
         Page<Bond> bondsPage = bondRepository.findByMaturityDateBetweenAndStatus(
                 LocalDate.now(), 
                 thresholdDate, 
@@ -146,7 +144,6 @@ public class BondDomainServiceImpl implements BondDomainService {
         Bond bond = bondRepository.findById(bondId)
                 .orElseThrow(() -> new BondBackofficeException("채권을 찾을 수 없습니다: " + bondId));
         
-        // 비즈니스 규칙 검증
         if (principalAmount == null || principalAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BondBackofficeException("원금은 0보다 커야 합니다");
         }
@@ -155,7 +152,6 @@ public class BondDomainServiceImpl implements BondDomainService {
             throw new BondBackofficeException("보유일수는 0 이상이어야 합니다");
         }
         
-        // 도메인 엔티티의 비즈니스 로직 활용
         return bond.calculateDailyInterest(principalAmount, holdingDays);
     }
     
@@ -163,7 +159,7 @@ public class BondDomainServiceImpl implements BondDomainService {
     public int processBondMaturity(LocalDate maturityDate) {
         log.info("채권 만기 배치 처리 시작: maturityDate={}", maturityDate);
         
-        // 도메인 정책: 특정 날짜에 만기되는 활성 채권들을 만기 처리
+        // 특정 날짜에 만기되는 활성 채권 만기 처리
         var bondsToProcess = bondRepository.findByMaturityDateAndStatus(
                 maturityDate, 
                 Bond.BondStatus.ACTIVE
@@ -172,7 +168,6 @@ public class BondDomainServiceImpl implements BondDomainService {
         int processedCount = 0;
         for (Bond bond : bondsToProcess) {
             try {
-                // 도메인 엔티티의 상태 변경 메서드 활용
                 bond.mature();
                 bondRepository.save(bond);
                 processedCount++;
@@ -188,36 +183,31 @@ public class BondDomainServiceImpl implements BondDomainService {
         return processedCount;
     }
     
-    // =============================
-    // Private Business Logic Methods
-    // 순수한 도메인 규칙과 정책들
-    // =============================
-    
     /**
-     * 채권 등록 시 비즈니스 규칙 검증
+     * 채권 등록 시 비즈니스 로직 검증
      */
     private void validateBondForRegistration(Bond bond) {
-        // 비즈니스 규칙 1: 발행일은 미래일 수 없음
+        // 발행일은 미래일 수 없음
         if (bond.getIssueDate().isAfter(LocalDate.now())) {
             throw new BondBackofficeException("발행일은 미래일 수 없습니다");
         }
         
-        // 비즈니스 규칙 2: 만기일은 발행일보다 늦어야 함 (이미 검증 어노테이션에서 처리)
+        // 만기일은 발행일보다 늦어야 함
         if (!bond.getMaturityDate().isAfter(bond.getIssueDate())) {
             throw new BondBackofficeException("만기일은 발행일보다 늦어야 합니다");
         }
         
-        // 비즈니스 규칙 3: 만기일은 최소 30일 이상이어야 함
+        // 만기일은 최소 30일 이상이어야 함
         if (bond.getIssueDate().until(bond.getMaturityDate()).getDays() < 30) {
             throw new BondBackofficeException("채권의 만기는 최소 30일 이상이어야 합니다");
         }
         
-        // 비즈니스 규칙 4: 쿠폰율 범위 검증 (0% ~ 20%)
+        // 쿠폰율 범위 검증 (0% ~ 20%)
         if (bond.getCouponRate().compareTo(BigDecimal.valueOf(0.2)) > 0) {
             throw new BondBackofficeException("쿠폰율은 20%를 초과할 수 없습니다");
         }
         
-        // 비즈니스 규칙 5: 정부채의 경우 신용등급 제한
+        // 정부채의 경우 신용등급 제한
         if (bond.isGovernmentBond() && bond.getCreditRating() != null 
             && !"AAA".equals(bond.getCreditRating())) {
             throw new BondBackofficeException("정부채의 신용등급은 AAA만 가능합니다");

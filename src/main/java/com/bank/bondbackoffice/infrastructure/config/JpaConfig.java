@@ -5,7 +5,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 
 /**
  * JPA 설정
- * 카카오뱅크 채권 백오피스 JPA Auditing 및 기타 설정
+ * 은행 채권 백오피스 JPA Auditing 및 기타 설정
  */
 @Configuration
 @EnableJpaAuditing

@@ -7,7 +7,6 @@ import java.math.BigDecimal;
 
 /**
  * 매도 주문 요청 DTO (불변 Record)
- * Controller에서 외부 요청을 받는 순수한 데이터 전달 객체
  */
 @ValidTradingAmount(
     quantityField = "quantity",

@@ -12,8 +12,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * 채권(債券) 엔티티
- * 카카오뱅크 채권 백오피스 시스템에서 관리하는 채권의 기본 정보를 담는 도메인 엔티티
+ * 채권 엔티티
+ * 채권의 기본 정보를 담는 도메인 엔티티
  * 
  * 주요 기능:
  * - 채권 발행 정보 관리 (발행자, 만기일, 쿠폰율 등)
@@ -21,8 +21,8 @@ import java.time.LocalDateTime;
  * - KOFIA 기준 채권 분류 관리
  * 
  * 업무 가정:
- * - 쿠폰 지급은 연 1회 (단순화)
- * - 액면가는 KRW 10,000 고정 (표준화)
+ * - 쿠폰 지급은 연 1회
+ * - 액면가는 KRW 10,000 고정
  * - 신용등급은 AAA~D 등급 (한국신용평가 기준)
  */
 @Entity
@@ -32,11 +32,11 @@ import java.time.LocalDateTime;
     @Index(name = "idx_bond_isin", columnList = "isin_code", unique = true)
 })
 @EntityListeners(AuditingEntityListener.class)
-@Getter  // 읽기만 허용
-@NoArgsConstructor(access = AccessLevel.PROTECTED)  // JPA용 기본 생성자
-@AllArgsConstructor(access = AccessLevel.PRIVATE)   // Builder용 생성자
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
-@ToString(exclude = {"portfolios"})  // 순환참조 방지
+@ToString(exclude = {"portfolios"})
 public class Bond {
     
     @Id
@@ -45,7 +45,7 @@ public class Bond {
     private Long id;
     
     /**
-     * ISIN 코드 (International Securities Identification Number)
+     * ISIN 코드
      * 한국: KR로 시작하는 12자리 코드 (예: KR1234567890)
      */
     @Column(name = "isin_code", unique = true, nullable = false, length = 12)
@@ -53,14 +53,13 @@ public class Bond {
     
     /**
      * 채권 발행자
-     * 예: "대한민국정부", "한국전력공사", "삼성전자"
+     * 예: "대한민국정부", "한국전력공사""
      */
     @Column(name = "issuer", nullable = false, length = 100)
     private String issuer;
     
     /**
      * 채권명
-     * 예: "국고채권 5년 2024-12"
      */
     @Column(name = "bond_name", nullable = false, length = 200)
     private String bondName;
@@ -134,7 +133,6 @@ public class Bond {
     
     // =================================
     // 도메인 비즈니스 로직 (Domain Methods)
-    // 순수한 비즈니스 규칙과 계산만 담당
     // =================================
     
     /**
@@ -214,7 +212,6 @@ public class Bond {
     
     // =================================
     // 상태 변경 메서드 (Domain Commands)
-    // 비즈니스 규칙을 포함한 상태 변경
     // =================================
     
     /**
@@ -258,10 +255,6 @@ public class Bond {
         }
         this.creditRating = newRating;
     }
-    
-    // =================================
-    // Private Helper Methods
-    // =================================
     
     private void validatePrincipalAmount(BigDecimal principalAmount) {
         if (principalAmount == null || principalAmount.compareTo(BigDecimal.ZERO) <= 0) {

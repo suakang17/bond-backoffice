@@ -11,18 +11,12 @@ import java.time.LocalDateTime;
 
 /**
  * 거래(Transaction) 엔티티
- * 카카오뱅크 채권 백오피스의 채권 매매 거래 내역 관리
+ * 은행 채권 백오피스의 채권 매매 거래 내역 관리
  * 
- * 주요 기능:
  * - 채권 매매 거래 기록 및 추적
- * - KOFIA 15분 내 보고 준수
+ * - KOFIA 15분 내 보고
  * - 거래 확인 및 정산 연계
  * - DVP(Delivery vs Payment) 처리 지원
- * 
- * 업무 가정:
- * - T+1 정산 (거래일 다음날 결제)
- * - KRX/K-Bond 플랫폼 구분
- * - 브로커 수수료 별도 관리
  */
 @Entity
 @Table(name = "transactions", indexes = {
@@ -45,7 +39,7 @@ public class Transaction {
     private Long id;
     
     /**
-     * 거래 참조번호 (카카오뱅크 내부 거래번호)
+     * 거래 참조번호 (은행 내부 거래번호)
      * 형식: "TXN" + YYYYMMDD + 순번 (예: TXN20241201001)
      */
     @Column(name = "transaction_reference", unique = true, nullable = false, length = 20)
@@ -67,13 +61,13 @@ public class Transaction {
     private TransactionType transactionType;
     
     /**
-     * 거래 수량 (구좌 단위)
+     * 거래 수량
      */
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
     
     /**
-     * 거래 단가 (구좌당 KRW)
+     * 거래 단가
      */
     @Column(name = "unit_price", nullable = false, precision = 15, scale = 2)
     private BigDecimal unitPrice;
@@ -139,7 +133,7 @@ public class Transaction {
     
     /**
      * 상대방 (거래상대방)
-     * 예: "한국투자증권", "삼성증권"
+     * 예: "oo증권", "xx증권"
      */
     @Column(name = "counterparty", length = 100)
     private String counterparty;
@@ -179,7 +173,7 @@ public class Transaction {
     
     /**
      * 거래 확인 처리
-     * KOFIA 15분 내 보고 규정 준수
+     * KOFIA 15분 내 보고 규정
      */
     public void confirm() {
         if (!TransactionStatus.PENDING.equals(this.status)) {

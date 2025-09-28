@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Swagger API 문서 설정
- * 카카오뱅크 채권 백오피스 API 문서화
+ * 은행 채권 백오피스 API 문서화
  */
 @Configuration
 public class SwaggerConfig {
@@ -21,8 +21,8 @@ public class SwaggerConfig {
     public OpenAPI customOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("카카오뱅크 채권 백오피스 API")
-                        .description("카카오뱅크 채권 백오피스 시스템의 REST API 문서입니다.\n\n" +
+                        .title("은행 채권 백오피스 API")
+                        .description("은행 채권 백오피스 시스템의 REST API 문서입니다.\n\n" +
                                 "주요 기능:\n" +
                                 "- 채권 등록 및 관리\n" +
                                 "- 채권 매매 거래\n" +
@@ -31,21 +31,21 @@ public class SwaggerConfig {
                                 "- KOFIA 보고 관리")
                         .version("v1.0.0")
                         .contact(new Contact()
-                                .name("카카오뱅크 개발팀")
-                                .email("dev@kakaobank.com")
-                                .url("https://www.kakaobank.com"))
+                                .name("은행 개발팀")
+                                .email("dev@bank.com")
+                                .url("https://www.bank.com"))
                         .license(new License()
-                                .name("Kakao Bank License")
-                                .url("https://www.kakaobank.com/license")))
+                                .name("은행Bank License")
+                                .url("https://www.bank.com/license")))
                 .servers(List.of(
                         new Server()
                                 .url("http://localhost:8080")
                                 .description("로컬 개발 서버"),
                         new Server()
-                                .url("https://dev-api.kakaobank.com")
+                                .url("https://dev-api.bank.com")
                                 .description("개발 서버"),
                         new Server()
-                                .url("https://api.kakaobank.com")
+                                .url("https://api.bank.com")
                                 .description("운영 서버")
                 ));
     }

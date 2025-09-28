@@ -12,14 +12,14 @@ import java.time.LocalDateTime;
 
 /**
  * 포트폴리오 엔티티
- * 카카오뱅크 채권 백오피스에서 관리하는 고객별/계좌별 채권 보유 현황
+ * 은행 채권 백오피스에서 관리하는 고객별/계좌별 채권 보유 현황
  * 
  * 주요 기능:
  * - 고객별 채권 보유 수량 및 평가액 관리
  * - 매입가격 및 평가손익 계산
  * - 포트폴리오 위험관리 (집중도, 만기 등)
  * 
- * 업무 가정:
+ * 가정:
  * - 1개 고객이 동일 채권을 여러 번 매입 시 평균단가 적용
  * - 평가가격은 일 1회 업데이트 (배치)
  * - 최소 거래 단위: 1구좌 (10,000원)
@@ -53,14 +53,14 @@ public class Portfolio {
     private Long version;
     
     /**
-     * 고객 ID (카카오뱅크 고객 식별자)
+     * 고객 ID (은행 고객 식별자)
      */
     @Column(name = "customer_id", nullable = false, length = 50)
     private String customerId;
     
     /**
      * 계좌번호 (채권 전용 계좌)
-     * 형식: "1002-12-123456" (카카오뱅크 채권계좌 형식)
+     * 형식: "1002-12-123456" (은행 채권계좌 형식)
      */
     @Column(name = "account_number", nullable = false, length = 20)
     private String accountNumber;
@@ -81,7 +81,7 @@ public class Portfolio {
     private Integer quantity = 0;
     
     /**
-     * 평균 매입가 (구좌당 KRW)
+     * 평균 매입가
      * 여러 번 매입 시 가중평균으로 계산
      */
     @Column(name = "avg_purchase_price", precision = 15, scale = 2)

@@ -31,7 +31,7 @@ public class CouponRateValidator implements ConstraintValidator<ValidCouponRate,
             String bondType = getFieldValue(value, bondTypeField);
             
             if (couponRate == null || bondType == null) {
-                return true; // null 검증은 @NotNull에서 처리
+                return true;
             }
             
             boolean isValid = validateCouponRateByBondType(couponRate, bondType);

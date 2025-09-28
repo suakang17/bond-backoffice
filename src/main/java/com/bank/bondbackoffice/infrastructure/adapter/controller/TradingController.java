@@ -21,7 +21,7 @@ import java.time.LocalDate;
 
 /**
  * 거래 관리 REST Controller
- * 카카오뱅크 채권 백오피스의 채권 거래 API
+ * 은행 채권 백오피스의 채권 거래 API
  */
 @RestController
 @RequestMapping("/api/v1/trading")

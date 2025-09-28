@@ -24,12 +24,6 @@ import java.util.UUID;
 
 /**
  * 거래 도메인 서비스 구현체
- * 
- * 금융권 거래 특성상 ACID 특성을 엄격히 보장해야 함:
- * - Atomicity: 거래는 All-or-Nothing (매입/매도, 포트폴리오 업데이트 동시 성공)
- * - Consistency: 거래 전후 포트폴리오 잔고 일관성 유지
- * - Isolation: 동시 거래 간 격리 보장 (READ_COMMITTED + 낙관적 락)
- * - Durability: 확정된 거래는 영구 보존
  */
 @Service
 @RequiredArgsConstructor
@@ -74,7 +68,7 @@ public class TradingDomainServiceImpl implements TradingDomainService {
         // 2. 거래 엔티티 생성
         Transaction transaction = createBuyTransaction(portfolio, quantity, unitPrice, platform, counterparty);
         
-        // 3. 포트폴리오 업데이트 (낙관적 락 활용)
+        // 3. 포트폴리오 업데이트
         updatePortfolioForBuy(portfolio, quantity);
         
         // 4. 거래 저장

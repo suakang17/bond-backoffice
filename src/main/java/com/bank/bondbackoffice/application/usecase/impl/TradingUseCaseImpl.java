@@ -19,7 +19,7 @@ import java.time.LocalDate;
 
 /**
  * 거래 관리 Use Case 구현체
- * 카카오뱅크 채권 백오피스의 거래 관리 업무 흐름 구현
+ * 은행 채권 백오피스의 거래 관리 업무 흐름 구현
  */
 @Service
 @Transactional
@@ -158,7 +158,6 @@ public class TradingUseCaseImpl implements TradingUseCase {
     @Override
     @Transactional(readOnly = true)
     public Page<TransactionResponseDto> getLargeTransactions(BigDecimal minAmount, LocalDate tradeDate, Pageable pageable) {
-        // 실제로는 Repository에서 구현
         Page<Transaction> transactions = transactionRepository.findByTradeDateBetween(tradeDate, tradeDate, pageable);
         return transactions.map(this::convertToTransactionResponseDto);
     }
@@ -166,13 +165,8 @@ public class TradingUseCaseImpl implements TradingUseCase {
     @Override
     @Transactional(readOnly = true)
     public Page<Object[]> getTradingStatsByPlatform(LocalDate tradeDate, Pageable pageable) {
-        // 실제로는 Repository에서 구현
         return Page.empty();
     }
-    
-    // =============================
-    // Private Helper Methods
-    // =============================
     
     /**
      * Transaction Entity를 TransactionResponseDto로 변환

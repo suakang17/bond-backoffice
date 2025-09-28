@@ -34,13 +34,10 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
     public BondResponseDto registerBond(BondCreateDto createDto) {
         log.info("채권 등록 요청: ISIN={}, 발행자={}", createDto.isinCode(), createDto.issuer());
         
-        // 1. DTO to Domain Entity 변환 (Application Layer 책임)
         Bond bond = convertToDomainEntity(createDto);
         
-        // 2. 도메인 서비스를 통한 비즈니스 로직 처리
         Bond savedBond = bondDomainService.registerBond(bond);
         
-        // 3. Domain Entity to Response DTO 변환 (Application Layer 책임)
         return convertToResponseDto(savedBond);
     }
     
@@ -65,7 +62,6 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> searchBonds(BondSearchDto searchDto, Pageable pageable) {
-        // 검색 조건을 도메인 서비스에 위임
         Page<Bond> bonds = bondDomainService.searchBonds(searchDto, pageable);
         return bonds.map(this::convertToResponseDto);
     }
@@ -80,7 +76,6 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> getInvestmentGradeBonds(Pageable pageable) {
-        // 투자등급 판별 로직은 Domain에서 처리
         Page<Bond> bonds = bondDomainService.getInvestmentGradeBonds(pageable);
         return bonds.map(this::convertToResponseDto);
     }
@@ -88,7 +83,6 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
     @Override
     @Transactional(readOnly = true)
     public Page<BondResponseDto> getBondsNearMaturity(int days, Pageable pageable) {
-        // 만기 임박 로직은 Domain에서 처리
         Page<Bond> bonds = bondDomainService.getBondsNearMaturity(days, pageable);
         return bonds.map(this::convertToResponseDto);
     }
@@ -128,11 +122,6 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
         return bondRepository.findAverageCouponRateByType(Bond.BondType.valueOf(bondType));
     }
     
-    // =============================
-    // Private Conversion Methods
-    // Application Layer에서만 처리하는 DTO ↔ Entity 변환
-    // =============================
-    
     /**
      * BondCreateDto → Bond Entity 변환
      * 비즈니스 규칙: isListed가 null이면 기본값 false 적용
@@ -171,9 +160,9 @@ public class BondManagementUseCaseImpl implements BondManagementUseCase {
                 bond.getIsListed(),
                 bond.getStatus().name(),
                 bond.getStatus().getDescription(),
-                bond.getDaysToMaturity(),     // Domain 메서드 활용
-                bond.isMatured(),             // Domain 메서드 활용
-                bond.isInvestmentGrade(),     // Domain 메서드 활용
+                bond.getDaysToMaturity(),
+                bond.isMatured(),
+                bond.isInvestmentGrade(),
                 bond.getCreatedAt(),
                 bond.getUpdatedAt()
         );
